@@ -1,0 +1,63 @@
+name: Build Unsigned IPA
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-ipa:
+    runs-on: macos-15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Select latest available Xcode
+        run: |
+          echo "Available Xcodes:"
+          ls -d /Applications/Xcode*.app
+          xcode-select -p
+          xcodebuild -version
+
+      - name: Install XcodeGen
+        run: |
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            brew install xcodegen
+          fi
+          xcodegen --version
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Build unsigned .app (arm64, iOS 12.0+)
+        run: |
+          xcodebuild \
+            -project R8Monitor.xcodeproj \
+            -scheme R8Monitor \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            ARCHS="arm64" \
+            ONLY_ACTIVE_ARCH=NO \
+            IPHONEOS_DEPLOYMENT_TARGET=12.0 \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            AD_HOC_CODE_SIGNING_ALLOWED=YES \
+            build
+
+      - name: Package .ipa for Sideloadly
+        run: |
+          mkdir -p ipa_out/Payload
+          cp -R build/Build/Products/Release-iphoneos/R8Monitor.app ipa_out/Payload/
+          cd ipa_out
+          zip -r -y ../R8Monitor-unsigned.ipa Payload
+          ls -lh ../R8Monitor-unsigned.ipa
+
+      - name: Upload R8Monitor-unsigned.ipa
+        uses: actions/upload-artifact@v4
+        with:
+          name: R8Monitor-unsigned-ipa
+          path: R8Monitor-unsigned.ipa
+          if-no-files-found: error
